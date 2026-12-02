@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xml:lang="en">
+<title>Purupuru Systems</title>
+<subtitle>Design notes for line-of-business desktop apps.</subtitle>
+<id>https://purupurusystems.com/</id>
+<link rel="self" type="application/atom+xml" href="https://purupurusystems.com/feed.xml"/>
+<link rel="alternate" type="text/html" href="https://purupurusystems.com/"/>
+<updated>2026-12-02T00:00:00Z</updated>
+<author><name>Purupuru Systems</name></author>
+<entry>
+<title>Keep SQL Out of Your Forms: A Three-Layer Rule for WinForms Apps</title>
+<id>https://purupurusystems.com/winforms-three-layer/</id>
+<link rel="alternate" type="text/html" href="https://purupurusystems.com/winforms-three-layer/"/>
+<published>2026-12-02T00:00:00Z</published>
+<updated>2026-12-02T00:00:00Z</updated>
+<summary>A three-layer rule for line-of-business WinForms apps: SQL is written in the Data project, not in forms. It takes one base class and one factory. With a sample that builds and runs.</summary>
+</entry>
+</feed>

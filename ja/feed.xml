@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xml:lang="ja">
+<title>Purupuru Systems</title>
+<subtitle>業務デスクトップアプリの設計備忘録。</subtitle>
+<id>https://purupurusystems.com/ja/</id>
+<link rel="self" type="application/atom+xml" href="https://purupurusystems.com/ja/feed.xml"/>
+<link rel="alternate" type="text/html" href="https://purupurusystems.com/ja/"/>
+<updated>2026-12-02T00:00:00Z</updated>
+<author><name>Purupuru Systems</name></author>
+<entry>
+<title>フォームに SQL を書かない — WinForms 業務アプリの 3 層ルール</title>
+<id>https://purupurusystems.com/ja/winforms-three-layer/</id>
+<link rel="alternate" type="text/html" href="https://purupurusystems.com/ja/winforms-three-layer/"/>
+<published>2026-12-02T00:00:00Z</published>
+<updated>2026-12-02T00:00:00Z</updated>
+<summary>WinForms の業務アプリで、SQL をフォームに書かずに Data プロジェクトへまとめる 3 層ルールの紹介です。基底クラスとファクトリをひとつずつ用意すれば足ります。ビルドして動かせるサンプルつき。</summary>
+</entry>
+</feed>

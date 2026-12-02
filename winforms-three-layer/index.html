@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keep SQL Out of Your Forms: A Three-Layer Rule for WinForms Apps | Purupuru Systems</title>
+<meta name="description" content="A three-layer rule for line-of-business WinForms apps: SQL is written in the Data project, not in forms. It takes one base class and one factory. With a sample that builds and runs.">
+<meta name="author" content="Purupuru Systems">
+<link rel="canonical" href="https://purupurusystems.com/winforms-three-layer/">
+<link rel="alternate" hreflang="en" href="https://purupurusystems.com/winforms-three-layer/">
+<link rel="alternate" hreflang="ja" href="https://purupurusystems.com/ja/winforms-three-layer/">
+<link rel="alternate" hreflang="x-default" href="https://purupurusystems.com/winforms-three-layer/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Purupuru Systems">
+<meta property="og:title" content="Keep SQL Out of Your Forms: A Three-Layer Rule for WinForms Apps">
+<meta property="og:description" content="A three-layer rule for line-of-business WinForms apps: SQL is written in the Data project, not in forms. It takes one base class and one factory. With a sample that builds and runs.">
+<meta property="og:url" content="https://purupurusystems.com/winforms-three-layer/">
+<link rel="alternate" type="application/atom+xml" title="Purupuru Systems" href="/feed.xml">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/assets/site.css">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BlogPosting","headline":"Keep SQL Out of Your Forms: A Three-Layer Rule for WinForms Apps","description":"A three-layer rule for line-of-business WinForms apps: SQL is written in the Data project, not in forms. It takes one base class and one factory. With a sample that builds and runs.","inLanguage":"en","datePublished":"2026-12-02","dateModified":"2026-12-02","author":{"@type":"Person","name":"Purupuru Systems","url":"https://purupurusystems.com/about/"},"mainEntityOfPage":"https://purupurusystems.com/winforms-three-layer/"}</script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="site-header">
+<a class="site-name" href="/">Purupuru Systems</a>
+<nav aria-label="Site">
+<a href="/">Articles</a>
+<a href="/about/">About</a>
+<a href="/ja/winforms-three-layer/" lang="ja" hreflang="ja">日本語</a>
+</nav>
+</header>
+<main id="content">
+<article>
+<header>
+<h1>Keep SQL Out of Your Forms: A Three-Layer Rule for WinForms Apps</h1>
+<p class="meta">Published <time datetime="2026-12-02">2026-12-02</time></p>
+</header>
+<div class="prose">
+<p>Open an old WinForms business app and you'll often find SQL written straight into the button click handlers. There's a <code>SqlCommand</code> with a long SQL string, wrapped in a <code>try/catch</code> that shows <code>ex.Message</code> as it is. The connection string was copy-pasted from the form next door. It all works fine right after you write it. The trouble comes later, when you only want to rename one column and end up going through every screen that uses it.</p>
+<p>This article is about one rule: don't write SQL in forms. You don't need a framework or an ORM for it. The idea comes from Delphi's <code>TDataModule</code>. I brought it over to WinForms as it is, and that's what I use.</p>
+<h2>The rule in one picture</h2>
+<p>There are three projects.</p>
+<pre tabindex="0"><code>Screens  ──►  Data  ──►  Common
+(forms)       (SQL)      (helpers)</code></pre>
+<ol>
+<li>References point one way. Screens references Data and Common. Data references Common. Common references nothing. No project references Screens.</li>
+<li>SQL is written only in Data. Not in forms, not in Common, not in a &quot;Utils&quot; class.</li>
+<li>Common has no SQL and no UI. A helper that needs a <code>SqlConnection</code> or a <code>Control</code> doesn't go into Common.</li>
+</ol>
+<p>That's all there is to the design. The compiler enforces line 1 for you, because project references can't be circular. Nothing enforces lines 2 and 3, so the people who write the code have to keep them. That's why I've shaped the sample below so that keeping them takes as little effort as I could manage.</p>
+<p>Here's how it maps to Delphi.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Delphi</th>
+<th>This article, in WinForms</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>TDataModule</code>, a non-visual container for queries</td>
+<td>A class derived from <code>DataModuleBase</code> (a <code>Component</code>)</td>
+</tr>
+<tr>
+<td>The form owns the data module and frees it with itself</td>
+<td>The form adds it to its <code>components</code> container; disposing the form disposes it</td>
+</tr>
+<tr>
+<td>SQL goes into queries on the data module, not into the form</td>
+<td>SQL goes into data modules in the Data project, nowhere else</td>
+</tr>
+</tbody>
+</table></div>
+<h2>Why not a repository, EF, or MVVM?</h2>
+<p>Those are all sound designs. But when you have to add one later to an existing business app that a small team maintains, it's often too big, to be honest. So I kept the three-layer rule small on purpose.</p>
+<p>I don't use an ORM, because ADO.NET and <code>DataTable</code> are enough for filling grids. There are no presenters or view models either, so a form stays a form and just stops running SQL. Where you might expect a DI container, there's one static factory that decides which implementation a screen gets.</p>
+<p>If you need EF or a service layer later, you can add it inside Data and the screens don't have to change. That's what the one-way references are for.</p>
+<h2>A data module</h2>
+<p>A data module is a class that only runs the SQL of one business area. It derives from <code>Component</code> so that a form can put it into its <code>components</code> container, and then it's disposed together with the form. It's the same ownership as a Delphi <code>TDataModule</code> owned by its form.</p>
+<pre tabindex="0"><code class="hljs language-csharp"><span class="hljs-keyword">public</span> <span class="hljs-keyword">abstract</span> <span class="hljs-keyword">class</span> <span class="hljs-title">DataModuleBase</span> : <span class="hljs-title">Component</span>
+{
+    <span class="hljs-keyword">private</span> <span class="hljs-keyword">readonly</span> <span class="hljs-built_in">string</span> _connectionString;
+
+    <span class="hljs-function"><span class="hljs-keyword">protected</span> <span class="hljs-title">DataModuleBase</span>(<span class="hljs-params"><span class="hljs-built_in">string</span> connectionString</span>)</span>
+    {
+        _connectionString = connectionString;
+    }
+
+    <span class="hljs-comment"><span class="hljs-doctag">///</span> Runs a SELECT and returns the rows as a DataTable (ready for grid binding).</span>
+    <span class="hljs-function"><span class="hljs-keyword">protected</span> DataTable <span class="hljs-title">Query</span>(<span class="hljs-params"><span class="hljs-built_in">string</span> sql, <span class="hljs-keyword">params</span> SqlParameter[] parameters</span>)</span>
+    {
+        <span class="hljs-keyword">using</span> (<span class="hljs-keyword">var</span> connection = <span class="hljs-keyword">new</span> SqlConnection(_connectionString))
+        <span class="hljs-keyword">using</span> (<span class="hljs-keyword">var</span> command = <span class="hljs-keyword">new</span> SqlCommand(sql, connection))
+        {
+            command.Parameters.AddRange(parameters);
+            connection.Open();
+
+            <span class="hljs-keyword">var</span> table = <span class="hljs-keyword">new</span> DataTable();
+            <span class="hljs-keyword">using</span> (<span class="hljs-keyword">var</span> reader = command.ExecuteReader())
+            {
+                table.Load(reader);
+            }
+            <span class="hljs-keyword">return</span> table;
+        }
+    }
+
+    <span class="hljs-function"><span class="hljs-keyword">protected</span> <span class="hljs-keyword">static</span> SqlParameter <span class="hljs-title">P</span>(<span class="hljs-params"><span class="hljs-built_in">string</span> name, <span class="hljs-built_in">object</span> <span class="hljs-keyword">value</span></span>)</span>
+    {
+        <span class="hljs-keyword">return</span> <span class="hljs-keyword">new</span> SqlParameter(name, <span class="hljs-keyword">value</span> ?? DBNull.Value);
+    }
+}</code></pre>
+<p>This code makes two decisions.</p>
+<p>The first is that no connection stays open. Each call opens the connection, runs the command and closes it. Opening it every time may look wasteful, but ADO.NET connection pooling keeps the cost low. And since the screens never hold a connection, a screen can't forget to close one. Calling <code>Open</code> on a connection that's already open throws an exception, and that can't happen either when every call opens a new one. In code that does keep a connection, I often use a <code>ReOpen</code> method (<code>cn.Close(); cn.Open();</code>), because it works whether the connection is open or closed. But a <code>Close</code> in the middle of a transaction ends that transaction (it's rolled back) and closes any open reader.</p>
+<p>The second is that the base class returns a <code>DataTable</code> and never a reader. A reader keeps its connection open for as long as it's being read, so if you hand one to a form, the form ends up holding a connection.</p>
+<h2>One module per business area, not per table</h2>
+<pre tabindex="0"><code class="hljs language-csharp"><span class="hljs-keyword">public</span> <span class="hljs-keyword">sealed</span> <span class="hljs-keyword">class</span> <span class="hljs-title">CustomerDataModule</span> : <span class="hljs-title">DataModuleBase</span>, <span class="hljs-title">ICustomerData</span>
+{
+    <span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-title">CustomerDataModule</span>(<span class="hljs-params"><span class="hljs-built_in">string</span> connectionString</span>) : <span class="hljs-title">base</span>(<span class="hljs-params">connectionString</span>)</span> { }
+
+    <span class="hljs-function"><span class="hljs-keyword">public</span> DataTable <span class="hljs-title">Search</span>(<span class="hljs-params"><span class="hljs-built_in">string</span> text</span>)</span>
+    {
+        <span class="hljs-keyword">const</span> <span class="hljs-built_in">string</span> sql = <span class="hljs-string">@&quot;
+SELECT  Id, Code, Name, Email
+FROM    dbo.Customers
+WHERE   @text = &#x27;&#x27;
+    OR  Name LIKE &#x27;%&#x27; + @text + &#x27;%&#x27;
+    OR  Code LIKE @text + &#x27;%&#x27;
+ORDER BY Name;&quot;</span>;
+
+        <span class="hljs-keyword">return</span> Query(sql, P(<span class="hljs-string">&quot;@text&quot;</span>, (text ?? <span class="hljs-string">&quot;&quot;</span>).Trim()));
+    }
+}</code></pre>
+<p>All the SQL about customers is in this file. When a column changes, this is the file you open. If the search needs a join to categories later, the screen doesn't change, because all the screen knows is this: search by text, get back a table with these columns.</p>
+<p>I split modules by what the user does (customers, orders, month-end closing), not by table. That way a screen usually uses one module, while a module usually touches several tables.</p>
+<h2>The interface and the fake</h2>
+<p>The screen doesn't use <code>CustomerDataModule</code> directly. It uses an interface:</p>
+<pre tabindex="0"><code class="hljs language-csharp"><span class="hljs-keyword">public</span> <span class="hljs-keyword">interface</span> <span class="hljs-title">ICustomerData</span>
+{
+    <span class="hljs-comment"><span class="hljs-doctag">///</span> Columns: Id, Code, Name, Email.</span>
+    <span class="hljs-function">DataTable <span class="hljs-title">Search</span>(<span class="hljs-params"><span class="hljs-built_in">string</span> text</span>)</span>;
+}</code></pre>
+<p>The interface has no <code>SqlConnection</code> and no <code>SqlDataReader</code> in it, and no connection string or SQL text either. That's why the Screens project doesn't need <code>System.Data.SqlClient</code>.</p>
+<p>And once there's an interface, you can add a second implementation that needs no database:</p>
+<pre tabindex="0"><code class="hljs language-csharp"><span class="hljs-keyword">public</span> <span class="hljs-keyword">sealed</span> <span class="hljs-keyword">class</span> <span class="hljs-title">CustomerDataFake</span> : <span class="hljs-title">ICustomerData</span>
+{
+    <span class="hljs-keyword">private</span> <span class="hljs-keyword">readonly</span> DataTable _rows = BuildRows();   <span class="hljs-comment">// a few invented customers</span>
+
+    <span class="hljs-function"><span class="hljs-keyword">public</span> DataTable <span class="hljs-title">Search</span>(<span class="hljs-params"><span class="hljs-built_in">string</span> text</span>)</span>
+    {
+        text = (text ?? <span class="hljs-string">&quot;&quot;</span>).Trim().Replace(<span class="hljs-string">&quot;&#x27;&quot;</span>, <span class="hljs-string">&quot;&#x27;&#x27;&quot;</span>);
+        <span class="hljs-keyword">var</span> filter = text.Length == <span class="hljs-number">0</span>
+            ? <span class="hljs-string">&quot;&quot;</span>
+            : <span class="hljs-string">&quot;Name LIKE &#x27;%&quot;</span> + text + <span class="hljs-string">&quot;%&#x27; OR Code LIKE &#x27;&quot;</span> + text + <span class="hljs-string">&quot;%&#x27;&quot;</span>;
+
+        <span class="hljs-keyword">using</span> (<span class="hljs-keyword">var</span> view = <span class="hljs-keyword">new</span> DataView(_rows, filter, <span class="hljs-string">&quot;Name&quot;</span>, DataViewRowState.CurrentRows))
+        {
+            <span class="hljs-keyword">return</span> view.ToTable();
+        }
+    }
+}</code></pre>
+<p>&quot;Fake&quot; sounds like something for tests, but it gets used in everyday work too. You can demo the app on a PC that can't reach the database, and a new developer can run the screens before setting up a database. It also helps more than you'd expect when you've only changed a layout and want to check it without touching production data. The screen code is exactly the same with either implementation.</p>
+<h2>The screen</h2>
+<pre tabindex="0"><code class="hljs language-csharp"><span class="hljs-keyword">public</span> <span class="hljs-keyword">sealed</span> <span class="hljs-keyword">class</span> <span class="hljs-title">CustomerListForm</span> : <span class="hljs-title">Form</span>
+{
+    <span class="hljs-keyword">private</span> <span class="hljs-keyword">readonly</span> IContainer components = <span class="hljs-keyword">new</span> Container();
+    <span class="hljs-keyword">private</span> <span class="hljs-keyword">readonly</span> ICustomerData _customers;
+
+    <span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-title">CustomerListForm</span>(<span class="hljs-params">AppSettings settings</span>)</span>
+    {
+        InitializeComponent();
+        <span class="hljs-comment">// The form owns the module. Dispose(form) =&gt; Dispose(module).</span>
+        _customers = DataModules.CreateCustomerData(settings, components);
+    }
+
+    <span class="hljs-function"><span class="hljs-keyword">private</span> <span class="hljs-keyword">void</span> <span class="hljs-title">Reload</span>()</span>
+    {
+        <span class="hljs-keyword">var</span> table = _customers.Search(_searchText.Text);
+        _grid.DataSource = table;
+        _status.Text = table.Rows.Count + <span class="hljs-string">&quot; customer(s)&quot;</span>;
+    }
+}</code></pre>
+<p><code>DataModules.CreateCustomerData</code> is a static factory in the Data project. It reads <code>Provider=Fake</code> or <code>Provider=SqlServer</code> from <code>app.ini</code> and creates the matching implementation. If that implementation is a <code>Component</code>, the factory also adds it to the form's container. A screen never writes <code>new CustomerDataModule(...)</code>, because once it does, that screen can't be switched to the fake anymore.</p>
+<h2>What you get</h2>
+<p>First, changing a column gets easier. You open one file, and you search the Data project instead of the whole solution. Then there's the database: change one line in <code>app.ini</code> and the UI runs without one.</p>
+<p>The rule is short, so it's also easy to explain to a new developer. &quot;Forms call modules, modules run SQL&quot; covers it. As for the direction of the references, the compiler checks that. If Data tried to reference Screens, the reference would be circular and the build would fail.</p>
+<h2>Two pitfalls</h2>
+<p>The first is that Common turns into a dumping ground. Once someone puts a &quot;handy&quot; <code>ExecuteQuery(string sql)</code> helper into Common, every form can run SQL through Common, and the rule doesn't mean anything anymore. I use two questions to decide whether something belongs in Common: does it need a database type, and does it need a control? If either answer is yes, it stays out of Common.</p>
+<p>The second is showing raw exception messages to the user. <code>SqlException.Message</code> just isn't written for users. In the lite sample the form shows <code>ex.Message</code> as it is, but that's because the sample is about structure, not error handling. In a real app the data layer translates it. A unique-key violation becomes &quot;A record with the same code already exists&quot;, and a deadlock becomes &quot;The database was busy, please try again&quot;. With that in place, the screens catch one exception type and don't need to look at error numbers.</p>
+<h2>Where to go from here</h2>
+<p>The lite sample (three projects, one screen, fake and SQL Server providers, builds with <code>dotnet build</code>, no NuGet packages) is on GitHub: <a href="https://github.com/purupurusystems/winforms-three-layer">https://github.com/purupurusystems/winforms-three-layer</a></p>
+<p>If you maintain a WinForms app with SQL in its forms, I'd start with one screen and move its SQL into one module. You don't have to convert every screen at once. Each screen you move is one more screen where a column change means changing one file.</p>
+</div>
+<footer class="notes">
+<p>This article was written with the help of AI and reviewed by the author. The sample was built and run before publishing.</p>
+<p>The sample is provided as-is. There's no support, but questions and requests are welcome (the contact is on the About page of the site). I can't promise an answer, and it may take a while. If there's a serious error in the article or the sample, I fix it.</p>
+</footer>
+<p class="other-version"><a href="/ja/winforms-three-layer/" lang="ja" hreflang="ja">この記事を日本語で読む</a></p>
+<p class="tags">Tags: csharp, dotnet, winforms, architecture</p>
+</article>
+</main>
+<footer class="site-footer">
+<p>© Purupuru Systems · <a href="/about/">About</a> · <a href="/feed.xml">Feed</a> · <a href="https://github.com/purupurusystems">GitHub</a></p>
+</footer>
+<script data-goatcounter="https://purupurusystems.goatcounter.com/count" async src="/assets/count.js"></script>
+</body>
+</html>

@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>フォームに SQL を書かない — WinForms 業務アプリの 3 層ルール | Purupuru Systems</title>
+<meta name="description" content="WinForms の業務アプリで、SQL をフォームに書かずに Data プロジェクトへまとめる 3 層ルールの紹介です。基底クラスとファクトリをひとつずつ用意すれば足ります。ビルドして動かせるサンプルつき。">
+<meta name="author" content="Purupuru Systems">
+<link rel="canonical" href="https://purupurusystems.com/ja/winforms-three-layer/">
+<link rel="alternate" hreflang="en" href="https://purupurusystems.com/winforms-three-layer/">
+<link rel="alternate" hreflang="ja" href="https://purupurusystems.com/ja/winforms-three-layer/">
+<link rel="alternate" hreflang="x-default" href="https://purupurusystems.com/winforms-three-layer/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Purupuru Systems">
+<meta property="og:title" content="フォームに SQL を書かない — WinForms 業務アプリの 3 層ルール">
+<meta property="og:description" content="WinForms の業務アプリで、SQL をフォームに書かずに Data プロジェクトへまとめる 3 層ルールの紹介です。基底クラスとファクトリをひとつずつ用意すれば足ります。ビルドして動かせるサンプルつき。">
+<meta property="og:url" content="https://purupurusystems.com/ja/winforms-three-layer/">
+<link rel="alternate" type="application/atom+xml" title="Purupuru Systems" href="/ja/feed.xml">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/assets/site.css">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BlogPosting","headline":"フォームに SQL を書かない — WinForms 業務アプリの 3 層ルール","description":"WinForms の業務アプリで、SQL をフォームに書かずに Data プロジェクトへまとめる 3 層ルールの紹介です。基底クラスとファクトリをひとつずつ用意すれば足ります。ビルドして動かせるサンプルつき。","inLanguage":"ja","datePublished":"2026-12-02","dateModified":"2026-12-02","author":{"@type":"Person","name":"Purupuru Systems","url":"https://purupurusystems.com/ja/about/"},"mainEntityOfPage":"https://purupurusystems.com/ja/winforms-three-layer/"}</script>
+</head>
+<body>
+<a class="skip" href="#content">本文へ移動</a>
+<header class="site-header">
+<a class="site-name" href="/ja/">Purupuru Systems</a>
+<nav aria-label="サイト内">
+<a href="/ja/">記事</a>
+<a href="/ja/about/">このサイトについて</a>
+<a href="/winforms-three-layer/" lang="en" hreflang="en">English</a>
+</nav>
+</header>
+<main id="content">
+<article>
+<header>
+<h1>フォームに SQL を書かない — WinForms 業務アプリの 3 層ルール</h1>
+<p class="meta">公開 <time datetime="2026-12-02">2026-12-02</time></p>
+</header>
+<div class="prose">
+<p>古い WinForms の業務アプリを開くと、ボタンのクリックイベントに SQL がベタ書きされていることがよくあります。<br>
+長い SQL 文字列を抱えた <code>SqlCommand</code>、<code>ex.Message</code> をそのまま出す <code>try/catch</code>、隣のフォームからコピペしてきた接続文字列……。<br>
+書いた直後はちゃんと動くんですよね。<br>
+困るのは後からで、列名をひとつ変えたいだけなのに、その列を使っている画面を全部探して回るハメになります。</p>
+<p>この記事で紹介するのは「フォームに SQL を書かない」というルールひとつだけです。<br>
+フレームワークも ORM も要りません。<br>
+もとは Delphi の <code>TDataModule</code> の考え方で、私はそれを WinForms にそのまま持ってきて使っています。</p>
+<h2>ルールは図 1 枚</h2>
+<p>プロジェクトは 3 つに分けます。</p>
+<pre tabindex="0"><code>Screens  ──►  Data  ──►  Common
+(forms)       (SQL)      (helpers)</code></pre>
+<ol>
+<li>参照は一方向です。Screens は Data と Common を参照し、Data は Common を参照します。Common は何も参照しません。Screens を参照するプロジェクトはありません。</li>
+<li>SQL は Data にだけ書きます。フォームにも、Common にも、「Utils」クラスにも書きません。</li>
+<li>Common には SQL も UI も入れません。<code>SqlConnection</code> や <code>Control</code> が要るヘルパーは、Common には置きません。</li>
+</ol>
+<p>設計と言ってもこれだけです。<br>
+1 はコンパイラが強制してくれます（プロジェクトの循環参照はできないので）。<br>
+一方で 2 と 3 は誰も止めてくれないので、書く人が守るしかありません。<br>
+そこで以下のサンプルは、守るのがなるべく手間にならない形にしてあります。</p>
+<p>以下、Delphi との対応です。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Delphi</th>
+<th>この記事の WinForms 版</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>TDataModule</code>（クエリを置く非ビジュアルの入れ物）</td>
+<td><code>DataModuleBase</code> を継承したクラス（<code>Component</code> 派生）</td>
+</tr>
+<tr>
+<td>フォームが DataModule を所有し、一緒に解放される</td>
+<td>フォームの <code>components</code> コンテナに入れ、フォームと一緒に <code>Dispose</code> される</td>
+</tr>
+<tr>
+<td>SQL はフォームではなく DataModule 上のクエリに書く</td>
+<td>SQL は Data プロジェクトのデータモジュールにだけ書く</td>
+</tr>
+</tbody>
+</table></div>
+<h2>リポジトリ、EF、MVVM にしない理由</h2>
+<p>どれも設計としてはまっとうです。<br>
+ただ、少人数で保守している既存の業務アプリに後から入れるとなると、正直、大きすぎることが多いです。<br>
+なので 3 層ルールはわざと小さくしてあります。</p>
+<p>ORM は使いません。<br>
+グリッドに出すだけなら ADO.NET と <code>DataTable</code> で足りるからです。<br>
+Presenter や ViewModel も作らないので、フォームはフォームのままで、SQL を書かなくなるだけです。<br>
+DI コンテナの代わりには、static なファクトリをひとつ置いて、画面に渡す実装をそこで決めています。</p>
+<p>後から EF やサービス層が必要になったら、Data の中に足せば済みます。<br>
+画面は変えなくて大丈夫です。<br>
+参照を一方向にしてあるのは、こういうときのためです。</p>
+<h2>データモジュール</h2>
+<p>データモジュールは、ひとつの業務領域の SQL を実行するだけのクラスです。<br>
+<code>Component</code> を継承しているのは、フォームの <code>components</code> コンテナに入れておけば、フォームと一緒に破棄されるからです。<br>
+Delphi でフォームが <code>TDataModule</code> を所有するのと同じ関係になります。</p>
+<pre tabindex="0"><code class="hljs language-csharp"><span class="hljs-keyword">public</span> <span class="hljs-keyword">abstract</span> <span class="hljs-keyword">class</span> <span class="hljs-title">DataModuleBase</span> : <span class="hljs-title">Component</span>
+{
+    <span class="hljs-keyword">private</span> <span class="hljs-keyword">readonly</span> <span class="hljs-built_in">string</span> _connectionString;
+
+    <span class="hljs-function"><span class="hljs-keyword">protected</span> <span class="hljs-title">DataModuleBase</span>(<span class="hljs-params"><span class="hljs-built_in">string</span> connectionString</span>)</span>
+    {
+        _connectionString = connectionString;
+    }
+
+    <span class="hljs-comment"><span class="hljs-doctag">///</span> Runs a SELECT and returns the rows as a DataTable (ready for grid binding).</span>
+    <span class="hljs-function"><span class="hljs-keyword">protected</span> DataTable <span class="hljs-title">Query</span>(<span class="hljs-params"><span class="hljs-built_in">string</span> sql, <span class="hljs-keyword">params</span> SqlParameter[] parameters</span>)</span>
+    {
+        <span class="hljs-keyword">using</span> (<span class="hljs-keyword">var</span> connection = <span class="hljs-keyword">new</span> SqlConnection(_connectionString))
+        <span class="hljs-keyword">using</span> (<span class="hljs-keyword">var</span> command = <span class="hljs-keyword">new</span> SqlCommand(sql, connection))
+        {
+            command.Parameters.AddRange(parameters);
+            connection.Open();
+
+            <span class="hljs-keyword">var</span> table = <span class="hljs-keyword">new</span> DataTable();
+            <span class="hljs-keyword">using</span> (<span class="hljs-keyword">var</span> reader = command.ExecuteReader())
+            {
+                table.Load(reader);
+            }
+            <span class="hljs-keyword">return</span> table;
+        }
+    }
+
+    <span class="hljs-function"><span class="hljs-keyword">protected</span> <span class="hljs-keyword">static</span> SqlParameter <span class="hljs-title">P</span>(<span class="hljs-params"><span class="hljs-built_in">string</span> name, <span class="hljs-built_in">object</span> <span class="hljs-keyword">value</span></span>)</span>
+    {
+        <span class="hljs-keyword">return</span> <span class="hljs-keyword">new</span> SqlParameter(name, <span class="hljs-keyword">value</span> ?? DBNull.Value);
+    }
+}</code></pre>
+<p>このコードで決めていることが 2 つあります。</p>
+<p>1 つ目は、接続を開いたままにしないことです。<br>
+呼び出しのたびに開いて、実行して、閉じます。<br>
+毎回開くのはもったいなく見えますが、ADO.NET のコネクションプールがあるのでコストは小さくて済みます。<br>
+それに画面は接続を持たないので、画面側で閉じ忘れが起きることもありません。<br>
+開いている接続にもう一度 <code>Open</code> を呼ぶと例外になりますが、毎回新しく開く形ならそれも起きません。<br>
+接続を持ち続けるコードでは、私は <code>cn.Close(); cn.Open();</code> と書いた <code>ReOpen</code> メソッドをよく使っています。<br>
+接続が開いていても閉じていても失敗しないからです。<br>
+ただ、トランザクションの途中で <code>Close</code> すると、そのトランザクションはロールバックされ、開いているリーダーも閉じられます。</p>
+<p>2 つ目は、基底クラスが返すのは <code>DataTable</code> で、リーダーは返さないことです。<br>
+リーダーは読んでいる間ずっと接続を開いたままにするので、フォームに渡してしまうと、結局フォームが接続を握ることになります。</p>
+<h2>モジュールはテーブル単位ではなく業務領域単位</h2>
+<pre tabindex="0"><code class="hljs language-csharp"><span class="hljs-keyword">public</span> <span class="hljs-keyword">sealed</span> <span class="hljs-keyword">class</span> <span class="hljs-title">CustomerDataModule</span> : <span class="hljs-title">DataModuleBase</span>, <span class="hljs-title">ICustomerData</span>
+{
+    <span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-title">CustomerDataModule</span>(<span class="hljs-params"><span class="hljs-built_in">string</span> connectionString</span>) : <span class="hljs-title">base</span>(<span class="hljs-params">connectionString</span>)</span> { }
+
+    <span class="hljs-function"><span class="hljs-keyword">public</span> DataTable <span class="hljs-title">Search</span>(<span class="hljs-params"><span class="hljs-built_in">string</span> text</span>)</span>
+    {
+        <span class="hljs-keyword">const</span> <span class="hljs-built_in">string</span> sql = <span class="hljs-string">@&quot;
+SELECT  Id, Code, Name, Email
+FROM    dbo.Customers
+WHERE   @text = &#x27;&#x27;
+    OR  Name LIKE &#x27;%&#x27; + @text + &#x27;%&#x27;
+    OR  Code LIKE @text + &#x27;%&#x27;
+ORDER BY Name;&quot;</span>;
+
+        <span class="hljs-keyword">return</span> Query(sql, P(<span class="hljs-string">&quot;@text&quot;</span>, (text ?? <span class="hljs-string">&quot;&quot;</span>).Trim()));
+    }
+}</code></pre>
+<p>顧客に関する SQL は全部このファイルにあります。<br>
+列が変わったら、ここを開けば済みます。<br>
+あとで検索にカテゴリとの結合が必要になっても、画面は変わりません。<br>
+画面が知っているのは「文字列で検索すると、この列を持つテーブルが返ってくる」ということだけだからです。</p>
+<p>モジュールはテーブルごとではなく、ユーザーの作業（顧客、受注、月次締め）ごとに分けています。<br>
+そうすると 1 画面が使うモジュールはたいてい 1 つで、逆に 1 つのモジュールが触るテーブルは複数になります。</p>
+<h2>インターフェースと Fake</h2>
+<p>画面は <code>CustomerDataModule</code> を直接は使いません。<br>
+使うのはインターフェースです。</p>
+<pre tabindex="0"><code class="hljs language-csharp"><span class="hljs-keyword">public</span> <span class="hljs-keyword">interface</span> <span class="hljs-title">ICustomerData</span>
+{
+    <span class="hljs-comment"><span class="hljs-doctag">///</span> Columns: Id, Code, Name, Email.</span>
+    <span class="hljs-function">DataTable <span class="hljs-title">Search</span>(<span class="hljs-params"><span class="hljs-built_in">string</span> text</span>)</span>;
+}</code></pre>
+<p>このインターフェースには <code>SqlConnection</code> も <code>SqlDataReader</code> も出てきませんし、接続文字列や SQL 文も出てきません。<br>
+おかげで Screens プロジェクトは <code>System.Data.SqlClient</code> を使わずに済みます。</p>
+<p>それに、インターフェースにしておくと、データベースを使わない実装をもうひとつ用意できます。</p>
+<pre tabindex="0"><code class="hljs language-csharp"><span class="hljs-keyword">public</span> <span class="hljs-keyword">sealed</span> <span class="hljs-keyword">class</span> <span class="hljs-title">CustomerDataFake</span> : <span class="hljs-title">ICustomerData</span>
+{
+    <span class="hljs-keyword">private</span> <span class="hljs-keyword">readonly</span> DataTable _rows = BuildRows();   <span class="hljs-comment">// a few invented customers</span>
+
+    <span class="hljs-function"><span class="hljs-keyword">public</span> DataTable <span class="hljs-title">Search</span>(<span class="hljs-params"><span class="hljs-built_in">string</span> text</span>)</span>
+    {
+        text = (text ?? <span class="hljs-string">&quot;&quot;</span>).Trim().Replace(<span class="hljs-string">&quot;&#x27;&quot;</span>, <span class="hljs-string">&quot;&#x27;&#x27;&quot;</span>);
+        <span class="hljs-keyword">var</span> filter = text.Length == <span class="hljs-number">0</span>
+            ? <span class="hljs-string">&quot;&quot;</span>
+            : <span class="hljs-string">&quot;Name LIKE &#x27;%&quot;</span> + text + <span class="hljs-string">&quot;%&#x27; OR Code LIKE &#x27;&quot;</span> + text + <span class="hljs-string">&quot;%&#x27;&quot;</span>;
+
+        <span class="hljs-keyword">using</span> (<span class="hljs-keyword">var</span> view = <span class="hljs-keyword">new</span> DataView(_rows, filter, <span class="hljs-string">&quot;Name&quot;</span>, DataViewRowState.CurrentRows))
+        {
+            <span class="hljs-keyword">return</span> view.ToTable();
+        }
+    }
+}</code></pre>
+<p>Fake というとテスト用に聞こえますが、普段の作業でも使います。<br>
+データベースにつながらない PC でもデモができますし、新しく入った人は、データベースを用意する前に画面を動かせます。<br>
+レイアウトだけ直したときに、本番データに触らずに確認できるのも地味に助かります。<br>
+画面のコードは、どちらの実装でもまったく同じです。</p>
+<h2>画面</h2>
+<pre tabindex="0"><code class="hljs language-csharp"><span class="hljs-keyword">public</span> <span class="hljs-keyword">sealed</span> <span class="hljs-keyword">class</span> <span class="hljs-title">CustomerListForm</span> : <span class="hljs-title">Form</span>
+{
+    <span class="hljs-keyword">private</span> <span class="hljs-keyword">readonly</span> IContainer components = <span class="hljs-keyword">new</span> Container();
+    <span class="hljs-keyword">private</span> <span class="hljs-keyword">readonly</span> ICustomerData _customers;
+
+    <span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-title">CustomerListForm</span>(<span class="hljs-params">AppSettings settings</span>)</span>
+    {
+        InitializeComponent();
+        <span class="hljs-comment">// The form owns the module. Dispose(form) =&gt; Dispose(module).</span>
+        _customers = DataModules.CreateCustomerData(settings, components);
+    }
+
+    <span class="hljs-function"><span class="hljs-keyword">private</span> <span class="hljs-keyword">void</span> <span class="hljs-title">Reload</span>()</span>
+    {
+        <span class="hljs-keyword">var</span> table = _customers.Search(_searchText.Text);
+        _grid.DataSource = table;
+        _status.Text = table.Rows.Count + <span class="hljs-string">&quot; customer(s)&quot;</span>;
+    }
+}</code></pre>
+<p><code>DataModules.CreateCustomerData</code> は Data プロジェクトにある static なファクトリです。<br>
+<code>app.ini</code> の <code>Provider=Fake</code> か <code>Provider=SqlServer</code> を読んで、対応する実装を作ります。<br>
+作った実装が <code>Component</code> なら、フォームのコンテナに追加するところまでやります。<br>
+画面のほうには <code>new CustomerDataModule(...)</code> と書きません。<br>
+書いてしまうと、その画面は Fake に切り替えられなくなるからです。</p>
+<h2>得られるもの</h2>
+<p>まず、列を変えるときが楽になります。<br>
+開くのは 1 ファイルで済みますし、探す範囲もソリューション全体ではなく Data プロジェクトだけです。<br>
+それから、<code>app.ini</code> を 1 行変えれば、データベースなしで UI が動きます。</p>
+<p>決まりが短いので、新しく入った人への説明も楽です。<br>
+「フォームはモジュールを呼ぶ。モジュールが SQL を実行する」と言えば足ります。<br>
+参照の向きのほうはコンパイラが見ているので、Data から Screens を参照しようとしても、循環参照になってビルドが通りません。</p>
+<h2>落とし穴 2 つ</h2>
+<p>1 つ目は、Common がゴミ箱になることです。<br>
+誰かが「便利だから」と <code>ExecuteQuery(string sql)</code> を Common に入れてしまうと、どのフォームからも Common 経由で SQL を実行できるようになって、ルールの意味がなくなります。<br>
+Common に入れていいかどうかは、質問 2 つで決めています。<br>
+データベースの型が要るか、コントロールが要るか。<br>
+どちらかが「はい」なら、Common には入れません。</p>
+<p>2 つ目は、生の例外メッセージをユーザーに見せてしまうことです。<br>
+<code>SqlException.Message</code> は、ユーザーに読ませる文章ではないんですよね。<br>
+縮小版サンプルのフォームは <code>ex.Message</code> をそのまま表示しています。<br>
+これはサンプルの主題がエラー処理ではなく構造だからで、実際のアプリではデータ層で読み替えます。<br>
+たとえば一意キー違反なら「同じコードのレコードが既にあります」、デッドロックなら「データベースが混み合っています。もう一度お試しください」といった具合です。<br>
+こうしておくと、画面が捕まえる例外の型は 1 つになり、画面でエラー番号を見る必要もなくなります。</p>
+<h2>次の一歩</h2>
+<p>縮小版サンプル（プロジェクト 3 つ、画面 1 つ、Fake と SQL Server の切り替え、<code>dotnet build</code> でビルド可、NuGet パッケージなし）は GitHub に置いてあります：<a href="https://github.com/purupurusystems/winforms-three-layer">https://github.com/purupurusystems/winforms-three-layer</a></p>
+<p>フォームに SQL が書いてある WinForms アプリを保守しているなら、まず画面をひとつ選んで、その画面の SQL をひとつのモジュールに移すところから始めるのがおすすめです。<br>
+全画面を一度に直す必要はありません。<br>
+移した画面から順に、列の変更が 1 ファイルで済むようになっていきます。</p>
+</div>
+<footer class="notes">
+<p>この記事は AI（Claude、<a href="https://claude.com/">https://claude.com/</a> ）を使って作成し（英語版からの翻訳を含む）、著者が内容を検証しています。<br>
+サンプルは公開前にビルドして動作を確認しました。</p>
+<p>サンプルは現状有姿で提供しています。<br>
+サポートはありませんが、質問や要望は受け付けています（連絡先はサイトの「このサイトについて」にあります）。<br>
+回答は約束できませんし、時間がかかることもあります。<br>
+記事やサンプルに重大な誤りがあった場合は、更新します。</p>
+</footer>
+<p class="other-version"><a href="/winforms-three-layer/" lang="en" hreflang="en">Read this article in English</a></p>
+<p class="tags">タグ: csharp, dotnet, winforms, architecture</p>
+</article>
+</main>
+<footer class="site-footer">
+<p>© Purupuru Systems · <a href="/ja/about/">このサイトについて</a> · <a href="/ja/feed.xml">フィード</a> · <a href="https://github.com/purupurusystems">GitHub</a></p>
+</footer>
+<script data-goatcounter="https://purupurusystems.goatcounter.com/count" async src="/assets/count.js"></script>
+</body>
+</html>
